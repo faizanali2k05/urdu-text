@@ -1,0 +1,6 @@
+/target
+
+# This is a library, so the lockfile is not committed: downstream crates pick
+# their own dependency versions and Cargo ignores a library's Cargo.lock. (For
+# a binary you would commit it, so CI builds exactly what you tested.)
+Cargo.lock

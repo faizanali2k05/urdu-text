@@ -1,0 +1,25 @@
+[package]
+name = "urdu-text"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Unicode normalization for Urdu: folds Arabic and Persian letterforms to their Urdu codepoints, strips aerab and tatweel, and expands PDF presentation forms."
+repository = "https://github.com/faizanali2k05/urdu-text"
+documentation = "https://docs.rs/urdu-text"
+readme = "README.md"
+keywords = ["urdu", "unicode", "normalization", "text", "nlp"]
+categories = ["text-processing", "internationalization", "no-std"]
+
+# A whitelist, not a blacklist. `exclude` fails open: any new file in this
+# directory ships unless someone remembers to add it. `include` fails closed,
+# which is the behaviour you want for an operation that cannot be undone.
+include = [
+    "/src",
+    "/tests",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+
+[dependencies]

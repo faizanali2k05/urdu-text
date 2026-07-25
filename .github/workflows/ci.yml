@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Warnings are failures in CI. Keeping this in the environment means it
+  # applies to `cargo test` and `cargo build` too, not just clippy.
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: fmt + clippy + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --all-targets
+
+      # --all-targets skips doctests, and this crate's documentation is full of
+      # runnable examples, so they get their own step.
+      - name: Doc tests
+        run: cargo test --doc
+
+      # Broken intra-doc links become publicly visible on docs.rs.
+      - name: Docs
+        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  no_std:
+    name: no_std build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabi
+
+      # A bare-metal target with no std at all. If anything in the crate
+      # reaches for std, this fails to link and the claim in the README is
+      # caught before it ships rather than after.
+      - name: Build for thumbv7em-none-eabi
+        run: cargo build --target thumbv7em-none-eabi
