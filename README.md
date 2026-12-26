@@ -4,7 +4,8 @@
 [![docs.rs](https://docs.rs/urdu-text/badge.svg)](https://docs.rs/urdu-text)
 [![CI](https://github.com/faizanali2k05/urdu-text/actions/workflows/ci.yml/badge.svg)](https://github.com/faizanali2k05/urdu-text/actions/workflows/ci.yml)
 
-Unicode normalization for Urdu text. Zero dependencies, `no_std`, no `unsafe`.
+Unicode normalization and search preparation for Urdu text. Zero dependencies,
+`no_std` with `alloc`, no `unsafe`.
 
 ## The problem
 
@@ -71,7 +72,7 @@ or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-urdu-text = "0.1"
+urdu-text = "0.1.1"
 ```
 
 ## Use
@@ -79,7 +80,8 @@ urdu-text = "0.1"
 ```rust
 use urdu_text::normalize;
 
-let cleaned = normalize(messy_input);
+let cleaned = normalize("كِتـــاب  اردو");
+assert_eq!(cleaned, "کتاب اردو");
 ```
 
 `normalize` applies the default preset: presentation forms expanded, letters
@@ -103,7 +105,8 @@ let just_ligatures = Options {
     ..Options::none()
 };
 
-let out = normalize_with(input, &indexing);
+let out = normalize_with("سن ۱۹۴۷", &indexing);
+assert_eq!(out, "سن 1947");
 ```
 
 | Option | Default | What it does |
@@ -126,10 +129,57 @@ are building your own pipeline: `fold_letter`, `is_aerab_char`,
 `presentation_base`, `expand_ligature`, `to_ascii_digit`, and the standalone
 `strip_tatweel` / `strip_aerab`.
 
+### Search indexing and PDF/OCR post-processing
+
+For text indexing, the new `normalize_for_search` preset normalizes digits to
+ASCII and treats U+200B (zero-width space) as a separator, rather than silently
+joining words. Presentation forms and lam-alef ligatures use the same existing
+normalization rules.
+
+```rust
+use urdu_text::{normalize_for_search, word_tokens};
+
+let text = normalize_for_search("كتاب، زبان\u{200B}۲۰۲۴");
+assert_eq!(text, "کتاب، زبان 2024");
+
+let words: Vec<_> = word_tokens(&text).collect();
+assert_eq!(words, ["کتاب", "زبان", "2024"]);
+```
+
+`word_tokens` returns borrowed slices and performs no allocation. It recognizes
+consecutive Unicode alphanumerics, Arabic/Urdu aerab and combining hamza;
+punctuation and whitespace separate words. It is a lightweight tokenizer,
+not a morphological parser or a full Unicode word segmentation implementation.
+It splits punctuation within decimals, URLs and hyphenated words.
+
+The search preset is deliberately lossy: retain the original text for display
+or archival use. It does not recognize images or correct OCR spelling errors.
+
+### Batch processing with a reusable buffer
+
+```rust
+use urdu_text::{eq_normalized_with, normalize_into, Options};
+
+let options = Options { ascii_digits: true, ..Options::default() };
+let mut buffer = String::with_capacity(128);
+
+for document in ["كتاب", "سن ۱۹۴۷"] {
+    normalize_into(document, &options, &mut buffer);
+    // Index or otherwise process the current normalized document.
+    assert!(!buffer.is_empty());
+}
+assert_eq!(buffer, "سن 1947");
+assert!(eq_normalized_with("۲۰۲۴", "2024", &options));
+```
+
+`normalize_into` replaces the previous contents and reuses capacity. The
+original `normalize`, `normalize_with`, `eq_normalized`, `Options` fields and
+default normalization behavior remain compatible with 0.1.0.
+
 ## Properties
 
 - **Idempotent.** `normalize(normalize(s)) == normalize(s)`, for every preset.
-- **Single pass, one allocation.** No intermediate strings.
+- **Single pass.** No intermediate strings; capacity is reserved initially and can grow when necessary.
 - **Zero dependencies.** `#![no_std]` (needs `alloc`), `#![forbid(unsafe_code)]`,
   `#![deny(missing_docs)]`.
 

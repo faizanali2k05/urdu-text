@@ -66,7 +66,8 @@
 //! # Properties
 //!
 //! - **Idempotent.** `normalize(normalize(s)) == normalize(s)` for every preset.
-//! - **Single pass, one allocation.** No intermediate `String`s.
+//! - **Single pass.** One initial allocation, with no intermediate `String`s.
+//!   Use [`normalize_into`] to reuse an output buffer across documents.
 //! - **Zero dependencies**, `#![no_std]` (needs `alloc`), `#![forbid(unsafe_code)]`.
 //!
 //! # Where the decisions live
@@ -228,7 +229,7 @@ pub fn normalize(input: &str) -> String {
 
 /// Normalize Urdu text with an explicit [`Options`].
 ///
-/// Runs in a single pass over `input` with one allocation.
+/// Runs in a single pass over `input` without intermediate strings.
 ///
 /// # Examples
 ///
@@ -244,16 +245,97 @@ pub fn normalize(input: &str) -> String {
 /// ```
 #[must_use]
 pub fn normalize_with(input: &str, options: &Options) -> String {
-    // One allocation. Normalization only ever shrinks or holds steady, with the
-    // single exception of ligature expansion (1 char -> 2), which is rare
-    // enough that reserving for it would waste more than it saves.
-    let mut out = String::with_capacity(input.len());
+    let mut out = String::new();
+    normalize_into(input, options, &mut out);
+    out
+}
+
+/// Normalize into a caller-owned buffer, replacing its previous contents.
+///
+/// The buffer's existing capacity is reused when possible. This is useful
+/// when processing many documents without allocating a fresh string each time.
+///
+/// `output` is cleared even when `input` is empty. The normalization rules are
+/// exactly the same as [`normalize_with`].
+///
+/// # Examples
+/// ```
+/// use urdu_text::{normalize_into, Options};
+/// let mut output = String::with_capacity(128);
+/// normalize_into("كتاب", &Options::default(), &mut output);
+/// assert_eq!(output, "کتاب");
+/// normalize_into("  اردو  ", &Options::default(), &mut output);
+/// assert_eq!(output, "اردو");
+/// ```
+pub fn normalize_into(input: &str, options: &Options, output: &mut String) {
+    output.clear();
+    output.reserve(input.len());
+    normalize_chars_into(input.chars(), options, output);
+}
+
+/// Normalize for search indexing, deduplication and PDF/OCR post-processing.
+///
+/// Uses the default [`Options`] plus ASCII digits. Unlike [`normalize`],
+/// U+200B (zero-width space) acts as a word separator instead of being
+/// removed. This avoids joining words separated by an invisible space.
+/// ZWJ, ZWNJ and other format marks retain their default behavior.
+///
+/// Punctuation and case are preserved; use [`word_tokens`] to iterate over
+/// words. This is not an OCR engine or a spelling correction algorithm.
+/// Like the default preset, this is intentionally lossy and is not suitable
+/// as the sole copy of text meant for display or archival preservation.
+///
+/// # Examples
+/// ```
+/// use urdu_text::normalize_for_search;
+/// assert_eq!(normalize_for_search("كتاب\u{200B}۲۰۲۴"), "کتاب 2024");
+/// ```
+#[must_use]
+pub fn normalize_for_search(input: &str) -> String {
+    let options = Options {
+        ascii_digits: true,
+        ..Options::default()
+    };
+    let mut output = String::with_capacity(input.len());
+    let chars = input
+        .chars()
+        .map(|ch| if ch == '\u{200B}' { ' ' } else { ch });
+    normalize_chars_into(chars, &options, &mut output);
+    output
+}
+
+/// Iterate over borrowed word-like tokens without allocating.
+///
+/// Tokens consist of consecutive alphanumeric Unicode characters, Urdu/Arabic
+/// aerab and combining hamza (U+0654/U+0655). Whitespace, punctuation and other
+/// symbols separate tokens. Empty tokens are never returned.
+///
+/// For indexing, first use [`normalize_for_search`], then tokenize the resulting
+/// string. This lightweight tokenizer is not a full Unicode word-boundary,
+/// morphological analysis, or multilingual grapheme segmentation algorithm.
+/// Punctuation inside numbers, URLs or hyphenated words splits them.
+///
+/// # Examples
+/// ```
+/// use urdu_text::{normalize_for_search, word_tokens};
+/// let text = normalize_for_search("كتاب، زبان ۲۰۲۴");
+/// let words: Vec<_> = word_tokens(&text).collect();
+/// assert_eq!(words, ["کتاب", "زبان", "2024"]);
+/// ```
+pub fn word_tokens(input: &str) -> impl Iterator<Item = &str> {
+    input
+        .split(|ch: char| {
+            !(ch.is_alphanumeric() || is_aerab_char(ch) || matches!(ch, '\u{0654}' | '\u{0655}'))
+        })
+        .filter(|word| !word.is_empty())
+}
+
+// Shared pipeline: presentation forms are expanded first, then each resulting
+// character is processed by the same normalization steps.
+fn normalize_chars_into(chars: impl Iterator<Item = char>, options: &Options, out: &mut String) {
     let mut pending_space = false;
 
-    for ch in input.chars() {
-        // Presentation-form handling is the only step that can produce two
-        // characters, so it happens up front and feeds the rest of the
-        // pipeline one character at a time.
+    for ch in chars {
         let (first, second) = if options.expand_presentation_forms {
             match expand_ligature(ch) {
                 Some((a, b)) => (a, Some(b)),
@@ -263,13 +345,11 @@ pub fn normalize_with(input: &str, options: &Options) -> String {
             (ch, None)
         };
 
-        push_normalized(&mut out, first, options, &mut pending_space);
+        push_normalized(out, first, options, &mut pending_space);
         if let Some(b) = second {
-            push_normalized(&mut out, b, options, &mut pending_space);
+            push_normalized(out, b, options, &mut pending_space);
         }
     }
-
-    out
 }
 
 /// Apply the per-character steps and append, if anything survives.
@@ -330,7 +410,26 @@ fn push_normalized(out: &mut String, ch: char, options: &Options, pending_space:
 /// ```
 #[must_use]
 pub fn eq_normalized(a: &str, b: &str) -> bool {
-    normalize(a) == normalize(b)
+    eq_normalized_with(a, b, &Options::default())
+}
+
+/// Compare two strings using the same explicit normalization options.
+///
+/// Useful when comparing text from different sources while preserving
+/// diacritics, or when treating Urdu and ASCII digits as equivalent.
+///
+/// `Options::none()` gives ordinary string equality.
+///
+/// # Examples
+/// ```
+/// use urdu_text::{eq_normalized_with, Options};
+/// let options = Options { ascii_digits: true, ..Options::default() };
+/// assert!(eq_normalized_with("۲۰۲۴", "2024", &options));
+/// assert!(!eq_normalized_with("کے", "کی", &options));
+/// ```
+#[must_use]
+pub fn eq_normalized_with(a: &str, b: &str, options: &Options) -> bool {
+    normalize_with(a, options) == normalize_with(b, options)
 }
 
 /// Remove tatweel (`U+0640`) and nothing else.

@@ -1,10 +1,11 @@
 [package]
 name = "urdu-text"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Unicode normalization for Urdu: folds Arabic and Persian letterforms to their Urdu codepoints, strips aerab and tatweel, and expands PDF presentation forms."
+description = "Zero-dependency Urdu Unicode normalization, PDF/OCR text cleanup, and search tokenization."
 repository = "https://github.com/faizanali2k05/urdu-text"
+homepage = "https://github.com/faizanali2k05/urdu-text"
 documentation = "https://docs.rs/urdu-text"
 readme = "README.md"
 keywords = ["urdu", "unicode", "normalization", "text", "nlp"]
