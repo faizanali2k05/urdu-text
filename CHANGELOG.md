@@ -10,6 +10,23 @@ Note that below 1.0.0, `0.x.y` → `0.(x+1).0` is the breaking bump: Cargo treat
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Added
+
+- `normalize_for_search` for search indexing and PDF/OCR post-processing: ASCII
+  digits and zero-width space as a word boundary.
+- `word_tokens`, a zero-allocation iterator over borrowed word-like slices.
+- `normalize_into`, a reusable output buffer for batch normalization.
+- `eq_normalized_with`, comparison using an explicit `Options` value.
+- Regression tests for mixed-script text, word boundaries, combining hamza,
+  all 128 option combinations, and buffer reuse.
+
+### Compatibility
+
+- Existing public functions, `Options` fields, and default normalization
+  behavior are unchanged. No dependencies were added.
+
 ## [0.1.0] - 2026-07-25
 
 Initial release.
@@ -40,5 +57,6 @@ Initial release.
   README as open questions pending review by native speakers. They are the most
   likely source of behaviour changes in 0.2.
 
-[Unreleased]: https://github.com/faizanali2k05/urdu-text/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/faizanali2k05/urdu-text/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/faizanali2k05/urdu-text/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/faizanali2k05/urdu-text/releases/tag/v0.1.0
